@@ -4,6 +4,7 @@ var path = require('path');
 var cookieParser = require('cookie-parser');
 var logger = require('morgan');
 var multer = require('multer');
+var config = require('./config');
 
 var healthRouter = require('./routes/health');
 var usersRouter = require('./routes/users');
@@ -19,6 +20,41 @@ app.set('views', path.join(__dirname, 'views'));
 app.set('view engine', 'ejs');
 
 app.use(logger('dev'));
+app.use(function(req, res, next) {
+  var origin = req.get('Origin');
+  if (!origin) {
+    next();
+    return;
+  }
+
+  res.vary('Origin');
+  if (!config.cors.allowedOrigins.includes(origin)) {
+    if (req.method === 'OPTIONS') {
+      res.status(403).json({
+        error: {
+          code: 'CORS_ORIGIN_NOT_ALLOWED',
+          message: 'This browser origin is not allowed.'
+        }
+      });
+      return;
+    }
+
+    next();
+    return;
+  }
+
+  res.set('Access-Control-Allow-Origin', origin);
+  res.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.set('Access-Control-Max-Age', '600');
+
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+
+  next();
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());

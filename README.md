@@ -38,6 +38,7 @@ If `.env.example` is not available in the deployment, create `.env` with:
 PORT=3000
 JWT_SECRET=<random-server-only-secret>
 JWT_EXPIRES_IN=1h
+FRONTEND_ORIGINS=https://seminar.kbnet.si,http://localhost:3001,http://127.0.0.1:3001
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -47,6 +48,9 @@ DB_PASSWORD=<database-password>
 ```
 
 Do not commit `.env` or share `JWT_SECRET` or `DB_PASSWORD`.
+`FRONTEND_ORIGINS` is a comma-separated list of exact browser origins allowed
+to call the API. Include the deployed frontend origin and any local development
+origin; do not include URL paths or trailing slashes.
 
 Initialize or update the MySQL schema:
 

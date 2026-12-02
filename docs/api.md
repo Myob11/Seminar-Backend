@@ -31,6 +31,20 @@
   updates must include authentication, request and response shapes, and
   relevant error responses.
 
+## Browser access (CORS)
+
+Browser clients hosted on a different origin may call the API only when their
+exact origin is included in the backend's `FRONTEND_ORIGINS` environment
+variable. It is a comma-separated list; the default allows
+`https://seminar.kbnet.si`, `http://localhost:3001`, and
+`http://127.0.0.1:3001`. Origins must not include a path or trailing slash.
+
+The backend allows `GET`, `POST`, `PUT`, `DELETE`, and preflight `OPTIONS`
+requests with the `Authorization` and `Content-Type` headers. It does not
+enable cross-origin cookies; browser clients authenticate protected endpoints
+using the documented bearer token. CORS controls browser access to responses
+and does not replace API authentication.
+
 ## Real-time notifications
 
 The server exposes an authenticated WebSocket endpoint at `/ws`:
