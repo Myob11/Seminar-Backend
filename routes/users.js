@@ -7,7 +7,9 @@ var sharp = require('sharp');
 var router = express.Router();
 var authenticate = require('../middleware/authenticate');
 var users = require('../repositories/users');
+var pushInstallations = require('../repositories/push_installations');
 var ApiError = require('../errors');
+var pushNotifications = require('../services/push_notifications');
 
 var uploadDir = path.join(__dirname, '..', 'uploads', 'profile-pictures');
 var upload = multer({
@@ -300,6 +302,53 @@ function validateKdfParameters(kdf, parameters) {
     }
   }
 }
+
+var uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+router.put('/me/push-installations/:installation_id', authenticate, async function(req, res, next) {
+  try {
+    var installationId = req.params.installation_id;
+    if (!uuidPattern.test(installationId)) {
+      throw new ApiError(400, 'INVALID_INSTALLATION_ID', 'Installation ID must be a UUID.');
+    }
+
+    var body = req.body || {};
+    if (!pushNotifications.isValidFid(body.fid)) {
+      throw new ApiError(400, 'INVALID_FID', 'fid must be a valid Firebase Installation ID.');
+    }
+    if (body.platform !== 'android') {
+      throw new ApiError(400, 'INVALID_PLATFORM', 'platform must be android.');
+    }
+    if (typeof body.notifications_enabled !== 'boolean') {
+      throw new ApiError(400, 'INVALID_NOTIFICATIONS_ENABLED', 'notifications_enabled must be a boolean.');
+    }
+
+    await pushInstallations.upsert(
+      installationId,
+      req.user.id,
+      body.fid,
+      body.platform,
+      body.notifications_enabled
+    );
+    res.status(200).json({ registered: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/me/push-installations/:installation_id', authenticate, async function(req, res, next) {
+  try {
+    var installationId = req.params.installation_id;
+    if (!uuidPattern.test(installationId)) {
+      throw new ApiError(400, 'INVALID_INSTALLATION_ID', 'Installation ID must be a UUID.');
+    }
+
+    await pushInstallations.removeForUser(installationId, req.user.id);
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.put('/me/private-key-backup', authenticate, async function(req, res, next) {
   try {

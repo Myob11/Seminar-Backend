@@ -290,16 +290,17 @@ router.post('/:id/messages', authenticate, async function(req, res, next) {
     var nonce = decodeMessageField(req.body.nonce, 'nonce', 12, 12);
     var authTag = decodeMessageField(req.body.auth_tag, 'auth_tag', 16, 16);
 
+    var recipientId = await conversations.findDirectRecipient(req.params.id, req.user.id);
     var message = await messages.create(
       req.params.id,
       req.user.id,
       keyVersion,
       ciphertext,
       nonce,
-      authTag
+      authTag,
+      recipientId
     );
 
-    var recipientId = await conversations.findDirectRecipient(req.params.id, req.user.id);
     if (recipientId) {
       websockets.sendToUser(recipientId, {
         type: 'message_received',

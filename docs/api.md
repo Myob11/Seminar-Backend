@@ -2,7 +2,7 @@
 
 > **Implementation status:** The endpoints and WebSocket events described in
 > this document are implemented unless a section is explicitly marked
-> **Planned**. Group conversations and device management are not implemented.
+> **Planned**. Group conversations are not implemented.
 
 ## Conventions
 
@@ -319,6 +319,8 @@ with `401 INVALID_TOKEN`.
 | `GET` | `/api/users/:id/public-key` | JWT | Read another user's RSA public key |
 | `POST` | `/api/users/me/profile-picture` | JWT | Upload a profile picture |
 | `DELETE` | `/api/users/me/profile-picture` | JWT | Remove the profile picture |
+| `PUT` | `/api/users/me/push-installations/:installation_id` | JWT | Register or update this app installation's FCM FID |
+| `DELETE` | `/api/users/me/push-installations/:installation_id` | JWT | Remove this app installation's FCM FID |
 | `GET` | `/api/users/profile-pictures/:filename` | Public | Retrieve an uploaded profile picture |
 
 ### View a user profile
@@ -484,6 +486,124 @@ The accepted profile-picture policy is now:
 The profile representation consistently exposes `profile_picture` as a public
 view URL, not a server-side disk path. No profile picture is represented by
 `null`.
+
+### Push installation registration
+
+The Android client registers its stable app-generated installation UUID and
+current Firebase Installation ID (FID) after authentication and whenever the
+FID or notification permission changes.
+
+```http
+PUT /api/users/me/push-installations/{installation_id}
+Authorization: Bearer <jwt-access-token>
+Content-Type: application/json
+
+{
+  "fid": "<current Firebase Installation ID>",
+  "platform": "android",
+  "notifications_enabled": true
+}
+```
+
+The installation ID must be a UUID. The FID must be a 22-character Firebase
+Installation ID. `platform` must be `android`, and `notifications_enabled`
+must be a boolean. The backend derives the user ID from the bearer token and
+upserts by the globally unique installation ID; signing in on another account
+transfers the installation to that account. Re-registering is idempotent,
+replaces a changed FID, updates `last_seen_at`, and never returns the FID.
+Disabled installations are retained but are not sent push notifications.
+
+Success returns HTTP `200`:
+
+```json
+{
+  "registered": true
+}
+```
+
+Malformed installation IDs return `400 INVALID_INSTALLATION_ID`; malformed
+FIDs return `400 INVALID_FID`; other invalid fields return `400
+INVALID_PLATFORM` or `400 INVALID_NOTIFICATIONS_ENABLED`. Missing, invalid,
+expired, or revoked JWTs return `401`.
+
+### Push installation removal
+
+The client should delete its installation before logout or account switching:
+
+```http
+DELETE /api/users/me/push-installations/{installation_id}
+Authorization: Bearer <jwt-access-token>
+```
+
+The backend deletes only a row owned by the authenticated account. An
+installation that is absent or belongs to another account is left unchanged;
+both cases return HTTP `204 No Content`, making deletion idempotent.
+Malformed UUIDs return `400 INVALID_INSTALLATION_ID`; invalid JWTs return
+`401`.
+
+### FCM push events
+
+The backend sends push notifications to every registered installation with
+`notifications_enabled = true`, including when the recipient has an active
+WebSocket. WebSocket events remain enabled for live in-app refresh. Pushes
+are queued in the database outbox only after the operation's data transaction
+commits, and the WebSocket event is published before push delivery begins.
+Firebase failures do not change the REST operation's success.
+
+| REST operation | Recipient | Data `type` | Android channel |
+|---|---|---|---|
+| `POST /api/conversations/:id/messages` | Other conversation participant | `message_received` | `messages` |
+| `POST /api/friends/requests` | Request recipient | `friend_request_received` | `friend_requests` |
+| `POST /api/friends/requests/:id/accept` | Original requester | `friend_request_accepted` | `friend_requests` |
+
+Each FCM HTTP v1 message uses a generic system notification, string-valued
+`data`, Android priority `HIGH`, and a time-to-live of `86400s`. The exact
+event data is:
+
+```json
+{
+  "type": "message_received",
+  "conversationId": "<conversation UUID>",
+  "messageId": "<saved message UUID>"
+}
+```
+
+```json
+{
+  "type": "friend_request_received",
+  "requestId": "<request UUID>",
+  "fromUserId": "<requester user ID>"
+}
+```
+
+```json
+{
+  "type": "friend_request_accepted",
+  "requestId": "<request UUID>",
+  "byUserId": "<accepting user ID>"
+}
+```
+
+The notification text is generic: “New message” / “You received a new
+message”, “Friend request” / “You received a friend request”, or “Friend
+request accepted” / “Your friend request was accepted”. Pushes contain no
+message text, ciphertext, keys, or recovery material. Android should identify
+notifications by `message_received:<messageId>`,
+`friend_request_received:<requestId>`, or
+`friend_request_accepted:<requestId>` and load current content through REST
+after a tap.
+
+Transient network errors, HTTP `429`, and FCM `5xx` responses are retried
+with exponential backoff for at most 24 hours. Definitively invalid FIDs are
+removed; invalid payload and other permanent errors are not retried. FIDs are
+never returned or logged.
+
+Configure `FIREBASE_PROJECT_ID` and authorize the backend through Application
+Default Credentials or a deployment-managed service account. Do not store
+Firebase credentials in source control or the Android application. Existing
+databases must apply `database/migrations/002_push_notifications.sql` before
+deploying this backend version; fresh databases receive these tables from
+`scripts/setup_mysql.sh`.
 
 ## RSA public keys
 

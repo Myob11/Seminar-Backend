@@ -12,7 +12,7 @@ and RSA-OAEP conversation-key envelopes.
 
 ## Requirements
 
-- Node.js
+- Node.js 22 or newer
 - npm
 - MySQL
 - OpenSSL or Bash password-generation support for database setup
@@ -39,6 +39,7 @@ PORT=3000
 JWT_SECRET=<random-server-only-secret>
 JWT_EXPIRES_IN=1h
 FRONTEND_ORIGINS=https://seminar.kbnet.si,http://localhost:3001,http://127.0.0.1:3001
+FIREBASE_PROJECT_ID=<firebase-project-id>
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
@@ -51,6 +52,9 @@ Do not commit `.env` or share `JWT_SECRET` or `DB_PASSWORD`.
 `FRONTEND_ORIGINS` is a comma-separated list of exact browser origins allowed
 to call the API. Include the deployed frontend origin and any local development
 origin; do not include URL paths or trailing slashes.
+Provide Firebase credentials through Application Default Credentials or a
+deployment-managed secret; never store the service account key in source
+control or the Android application.
 
 Initialize or update the MySQL schema:
 
@@ -60,6 +64,9 @@ bash scripts/setup_mysql.sh
 
 The setup script uses `IF NOT EXISTS` operations and preserves existing database
 contents.
+For an existing database, apply
+`database/migrations/002_push_notifications.sql` before deploying the
+notification-enabled backend.
 
 ## Running locally
 

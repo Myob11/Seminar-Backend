@@ -1,5 +1,6 @@
 var crypto = require('crypto');
 var db = require('../db');
+var notificationOutbox = require('./notification_outbox');
 
 function encodeCursor(createdAt, id) {
   return Buffer.from(createdAt.toISOString() + '|' + id, 'utf8').toString('base64url');
@@ -32,31 +33,48 @@ function decodeCursor(cursor) {
   }
 }
 
-async function create(conversationId, senderId, keyVersion, ciphertext, nonce, authTag) {
+async function create(conversationId, senderId, keyVersion, ciphertext, nonce, authTag, recipientId) {
   var id = crypto.randomUUID();
-  await db.execute(
-    `INSERT INTO messages
-     (id, conversation_id, sender_id, key_version, ciphertext, nonce, auth_tag)
-     VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?)`,
-    [id, conversationId, senderId, keyVersion, ciphertext, nonce, authTag]
-  );
+  var connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+    await connection.execute(
+      `INSERT INTO messages
+       (id, conversation_id, sender_id, key_version, ciphertext, nonce, auth_tag)
+       VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), ?, ?, ?, ?)`,
+      [id, conversationId, senderId, keyVersion, ciphertext, nonce, authTag]
+    );
 
-  var rows = await db.execute(
-    `SELECT BIN_TO_UUID(id) AS id,
-            BIN_TO_UUID(conversation_id) AS conversation_id,
-            BIN_TO_UUID(sender_id) AS sender_id,
-            key_version,
-            ciphertext,
-            nonce,
-            auth_tag,
-            created_at
-     FROM messages
-     WHERE id = UUID_TO_BIN(?)
-     LIMIT 1`,
-    [id]
-  );
+    var rows = await connection.execute(
+      `SELECT BIN_TO_UUID(id) AS id,
+              BIN_TO_UUID(conversation_id) AS conversation_id,
+              BIN_TO_UUID(sender_id) AS sender_id,
+              key_version,
+              ciphertext,
+              nonce,
+              auth_tag,
+              created_at
+       FROM messages
+       WHERE id = UUID_TO_BIN(?)
+       LIMIT 1`,
+      [id]
+    );
 
-  return rows[0][0];
+    if (recipientId) {
+      await notificationOutbox.enqueue(connection, recipientId, 'message_received', {
+        conversationId: conversationId,
+        messageId: id
+      });
+    }
+
+    await connection.commit();
+    return rows[0][0];
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 async function list(conversationId, limit, cursor) {
