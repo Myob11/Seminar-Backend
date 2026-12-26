@@ -545,10 +545,12 @@ Malformed UUIDs return `400 INVALID_INSTALLATION_ID`; invalid JWTs return
 
 The backend sends push notifications to every registered installation with
 `notifications_enabled = true`, including when the recipient has an active
-WebSocket. WebSocket events remain enabled for live in-app refresh. Pushes
-are queued in the database outbox only after the operation's data transaction
-commits, and the WebSocket event is published before push delivery begins.
-Firebase failures do not change the REST operation's success.
+WebSocket. WebSocket events remain enabled for live in-app refresh. Pushes are
+queued in the database outbox only after the operation's data transaction
+commits, and the WebSocket event is attempted before push delivery begins. A
+message remains saved and the API returns `201` even if WebSocket
+delivery, outbox enqueueing, or Firebase delivery fails. Firebase failures do
+not change the REST operation's success.
 
 | REST operation | Recipient | Data `type` | Android channel |
 |---|---|---|---|
@@ -598,10 +600,15 @@ with exponential backoff for at most 24 hours. Definitively invalid FIDs are
 removed; invalid payload and other permanent errors are not retried. FIDs are
 never returned or logged.
 
-Configure `FIREBASE_PROJECT_ID` and authorize the backend through Application
-Default Credentials or a deployment-managed service account. Do not store
-Firebase credentials in source control or the Android application. Existing
-databases must apply `database/migrations/002_push_notifications.sql` before
+Configure `FIREBASE_PROJECT_ID` to the Firebase project that owns the saved
+installation IDs. Firebase Admin uses Application Default Credentials:
+provide workload identity/attached service-account credentials, or set
+`GOOGLE_APPLICATION_CREDENTIALS` in the backend process to a deployment-managed
+service-account credential file with Firebase Cloud Messaging permission for
+that project. The credential project and `FIREBASE_PROJECT_ID` must match.
+Do not store Firebase credentials in source control or the Android
+application. Existing databases must apply
+`database/migrations/002_push_notifications.sql` before
 deploying this backend version; fresh databases receive these tables from
 `scripts/setup_mysql.sh`.
 

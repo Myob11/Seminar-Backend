@@ -8,6 +8,7 @@ var keyEnvelopes = require('../repositories/key_envelopes');
 var messages = require('../repositories/messages');
 var ApiError = require('../errors');
 var websockets = require('../services/websockets');
+var pushNotifications = require('../services/push_notifications');
 
 var router = express.Router();
 var uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -297,15 +298,25 @@ router.post('/:id/messages', authenticate, async function(req, res, next) {
       keyVersion,
       ciphertext,
       nonce,
-      authTag,
-      recipientId
+      authTag
     );
 
     if (recipientId) {
-      websockets.sendToUser(recipientId, {
-        type: 'message_received',
+      try {
+        websockets.sendToUser(recipientId, {
+          type: 'message_received',
+          conversationId: req.params.id,
+          messageId: message.id
+        });
+      } catch (error) {
+        pushNotifications.logDeliveryFailure('message_received', 'websocket_delivery_error');
+      }
+
+      pushNotifications.enqueue(recipientId, 'message_received', {
         conversationId: req.params.id,
         messageId: message.id
+      }).catch(function() {
+        pushNotifications.logDeliveryFailure('message_received', 'outbox_enqueue_error');
       });
     }
 

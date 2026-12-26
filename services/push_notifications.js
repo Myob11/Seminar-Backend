@@ -121,8 +121,8 @@ function getFirebaseMessaging() {
     } catch (error) {
       firebaseInitializationFailed = true;
       console.error('Firebase Admin initialization failed', {
-        resultCategory: 'configuration_error',
-        errorCode: getErrorCode(error)
+        eventType: 'configuration',
+        errorCategory: 'configuration_error'
       });
       return null;
     }
@@ -131,20 +131,29 @@ function getFirebaseMessaging() {
   return adminMessaging.getMessaging(firebaseApp);
 }
 
-function logFailure(event, resultCategory, errorCode) {
+function logFailure(eventType, errorCategory) {
   console.error('Push notification delivery failed', {
-    eventType: event.event_type,
-    recipientId: event.recipient_id,
-    resultCategory: resultCategory,
-    errorCode: errorCode,
-    correlationId: String(event.id)
+    eventType: eventType,
+    errorCategory: errorCategory
   });
+}
+
+function logDeliveryFailure(eventType, errorCategory) {
+  logFailure(eventType, errorCategory);
+}
+
+async function enqueue(recipientId, eventType, payload) {
+  try {
+    await outbox.enqueueAfterCommit(recipientId, eventType, payload);
+  } catch (error) {
+    logFailure(eventType, 'outbox_enqueue_error');
+  }
 }
 
 async function deliver(event, messaging) {
   if (Number(event.age_seconds) >= 24 * 60 * 60) {
     await outbox.complete(event.id, 'retry_period_expired');
-    logFailure(event, 'retry_period_expired', 'retry_period_expired');
+    logFailure(event.event_type, 'retry_period_expired');
     return;
   }
 
@@ -153,31 +162,21 @@ async function deliver(event, messaging) {
     message = buildMessage(event);
   } catch (error) {
     await outbox.complete(event.id, getErrorCode(error));
-    logFailure(event, 'permanent_invalid_payload', getErrorCode(error));
+    logFailure(event.event_type, 'permanent_invalid_payload');
     return;
   }
 
   var devices = await installations.listEnabledForUser(event.recipient_id);
   var shouldRetry = false;
   var lastRetryableCode = null;
-  var hasPermanentFailure = false;
-  var acceptedCount = 0;
-
   if (devices.length === 0) {
     await outbox.complete(event.id);
-    console.info('Push notification delivery completed', {
-      eventType: event.event_type,
-      recipientId: event.recipient_id,
-      resultCategory: 'no_enabled_installations',
-      correlationId: String(event.id)
-    });
     return;
   }
 
   for (var i = 0; i < devices.length; i++) {
     try {
       await messaging.send(Object.assign({ fid: devices[i].fid }, message));
-      acceptedCount++;
     } catch (error) {
       var errorCode = getErrorCode(error);
       if (isInvalidRegistration(error)) {
@@ -185,34 +184,25 @@ async function deliver(event, messaging) {
           devices[i].installation_id,
           devices[i].fid
         );
-        logFailure(event, 'invalid_registration_removed', errorCode);
+        logFailure(event.event_type, 'invalid_registration_removed');
       } else if (isTransientError(error)) {
         shouldRetry = true;
         lastRetryableCode = errorCode;
-        logFailure(event, 'transient', errorCode);
+        logFailure(event.event_type, 'transient');
       } else {
-        hasPermanentFailure = true;
-        logFailure(event, 'permanent', errorCode);
+        logFailure(event.event_type, 'permanent');
       }
     }
   }
 
   if (!shouldRetry) {
     await outbox.complete(event.id);
-    console.info('Push notification delivery completed', {
-      eventType: event.event_type,
-      recipientId: event.recipient_id,
-      resultCategory: hasPermanentFailure
-        ? 'permanent_failure'
-        : (acceptedCount > 0 ? 'accepted' : 'invalid_registrations_removed'),
-      correlationId: String(event.id)
-    });
     return;
   }
 
   if (Number(event.age_seconds) >= 24 * 60 * 60) {
     await outbox.complete(event.id, 'retry_period_expired');
-    logFailure(event, 'retry_period_expired', lastRetryableCode);
+    logFailure(event.event_type, 'retry_period_expired');
     return;
   }
 
@@ -242,7 +232,7 @@ async function processQueue() {
       try {
         await deliver(event, messaging);
       } catch (error) {
-        logFailure(event, 'worker_error', getErrorCode(error));
+        logFailure(event.event_type, 'worker_error');
       }
     }
   } finally {
@@ -263,8 +253,8 @@ function start() {
   poller = setInterval(function() {
     processQueue().catch(function(error) {
       console.error('Push notification outbox processing failed', {
-        resultCategory: 'worker_error',
-        errorCode: getErrorCode(error)
+        eventType: 'outbox',
+        errorCategory: 'worker_error'
       });
     });
   }, 1000);
@@ -284,5 +274,8 @@ module.exports = {
   isValidFid: isValidFid,
   buildMessage: buildMessage,
   isTransientError: isTransientError,
-  isInvalidRegistration: isInvalidRegistration
+  isInvalidRegistration: isInvalidRegistration,
+  enqueue: enqueue,
+  deliver: deliver,
+  logDeliveryFailure: logDeliveryFailure
 };

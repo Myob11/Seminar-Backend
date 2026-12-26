@@ -53,8 +53,13 @@ Do not commit `.env` or share `JWT_SECRET` or `DB_PASSWORD`.
 to call the API. Include the deployed frontend origin and any local development
 origin; do not include URL paths or trailing slashes.
 Provide Firebase credentials through Application Default Credentials or a
-deployment-managed secret; never store the service account key in source
-control or the Android application.
+deployment-managed secret. Set `FIREBASE_PROJECT_ID` to the project that owns
+the registered installations. For service-account-file credentials, set
+`GOOGLE_APPLICATION_CREDENTIALS` in the backend process to the credential
+file's deployment-managed path; workload identity is also supported. The
+credential must be authorized for Firebase Cloud Messaging in that project.
+Never store the service account key in source control or the Android
+application.
 
 Initialize or update the MySQL schema:
 

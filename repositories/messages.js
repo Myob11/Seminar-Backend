@@ -1,6 +1,5 @@
 var crypto = require('crypto');
 var db = require('../db');
-var notificationOutbox = require('./notification_outbox');
 
 function encodeCursor(createdAt, id) {
   return Buffer.from(createdAt.toISOString() + '|' + id, 'utf8').toString('base64url');
@@ -33,7 +32,7 @@ function decodeCursor(cursor) {
   }
 }
 
-async function create(conversationId, senderId, keyVersion, ciphertext, nonce, authTag, recipientId) {
+async function create(conversationId, senderId, keyVersion, ciphertext, nonce, authTag) {
   var id = crypto.randomUUID();
   var connection = await db.getConnection();
   try {
@@ -59,13 +58,6 @@ async function create(conversationId, senderId, keyVersion, ciphertext, nonce, a
        LIMIT 1`,
       [id]
     );
-
-    if (recipientId) {
-      await notificationOutbox.enqueue(connection, recipientId, 'message_received', {
-        conversationId: conversationId,
-        messageId: id
-      });
-    }
 
     await connection.commit();
     return rows[0][0];

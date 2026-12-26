@@ -14,6 +14,20 @@ async function enqueue(connection, recipientId, eventType, payload) {
   );
 }
 
+async function enqueueAfterCommit(recipientId, eventType, payload) {
+  await db.execute(
+    `INSERT INTO notification_outbox
+       (recipient_id, event_type, payload, available_at)
+     VALUES (
+       UUID_TO_BIN(?),
+       ?,
+       ?,
+       DATE_ADD(CURRENT_TIMESTAMP(6), INTERVAL 2 SECOND)
+     )`,
+    [recipientId, eventType, JSON.stringify(payload)]
+  );
+}
+
 async function claimNext() {
   var connection = await db.getConnection();
   try {
@@ -80,6 +94,7 @@ async function retry(id, attempts, errorCode, delaySeconds) {
 
 module.exports = {
   enqueue: enqueue,
+  enqueueAfterCommit: enqueueAfterCommit,
   claimNext: claimNext,
   complete: complete,
   retry: retry
