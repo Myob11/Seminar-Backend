@@ -14,9 +14,6 @@ module.exports = {
     secret: process.env.JWT_SECRET || '',
     expiresIn: process.env.JWT_EXPIRES_IN || '1h'
   },
-  firebase: {
-    projectId: process.env.FIREBASE_PROJECT_ID || ''
-  },
   cors: {
     allowedOrigins: (process.env.FRONTEND_ORIGINS ||
       'https://seminar.kbnet.si,http://localhost:3001,http://127.0.0.1:3001')

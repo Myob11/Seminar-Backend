@@ -123,10 +123,6 @@ router.post('/requests', authenticate, async function(req, res, next) {
       created = await friends.create(req.user.id, recipientId);
     }
 
-    if (!created) {
-      throw new ApiError(409, 'FRIENDSHIP_EXISTS', 'A pending or accepted friendship already exists.');
-    }
-
     websockets.sendToUser(created.addressee_id, {
       type: 'friend_request_received',
       requestId: created.id,
@@ -157,10 +153,6 @@ router.post('/requests/:id/accept', authenticate, async function(req, res, next)
     }
 
     var accepted = await friends.updateStatus(request.id, 'accepted');
-    if (!accepted) {
-      throw new ApiError(409, 'FRIENDSHIP_NOT_PENDING', 'This friend request is no longer pending.');
-    }
-
     websockets.sendToUser(request.requester_id, {
       type: 'friend_request_accepted',
       requestId: accepted.id,
@@ -189,12 +181,7 @@ router.post('/requests/:id/decline', authenticate, async function(req, res, next
       throw new ApiError(409, 'FRIENDSHIP_NOT_PENDING', 'This friend request is not pending.');
     }
 
-    var declined = await friends.updateStatus(request.id, 'declined');
-    if (!declined) {
-      throw new ApiError(409, 'FRIENDSHIP_NOT_PENDING', 'This friend request is no longer pending.');
-    }
-
-    res.status(200).json(declined);
+    res.status(200).json(await friends.updateStatus(request.id, 'declined'));
   } catch (error) {
     next(error);
   }

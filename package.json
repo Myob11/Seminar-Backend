@@ -2,14 +2,10 @@
   "name": "seminar",
   "version": "0.0.0",
   "private": true,
-  "engines": {
-    "node": ">=22"
-  },
   "scripts": {
     "start": "node ./bin/www",
     "dev": "nodemon ./bin/www",
-    "db:setup": "bash ./scripts/setup_mysql.sh",
-    "test": "node --test"
+    "db:setup": "bash ./scripts/setup_mysql.sh"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
@@ -18,7 +14,6 @@
     "dotenv": "^16.4.7",
     "ejs": "~2.6.1",
     "express": "~4.16.1",
-    "firebase-admin": "^14.7.0",
     "http-errors": "~1.6.3",
     "jsonwebtoken": "^9.0.2",
     "marked": "^15.0.12",

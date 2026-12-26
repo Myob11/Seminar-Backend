@@ -1,6 +1,5 @@
 var db = require('../db');
 var crypto = require('crypto');
-var notificationOutbox = require('./notification_outbox');
 
 async function findById(id) {
   var rows = await db.execute(
@@ -37,109 +36,33 @@ async function findBetween(firstId, secondId) {
 
 async function create(requesterId, addresseeId) {
   var id = crypto.randomUUID();
-  var connection = await db.getConnection();
-  try {
-    await connection.beginTransaction();
-    await connection.execute(
-      `INSERT INTO friendships (id, requester_id, addressee_id, status)
-       VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), 'pending')`,
-      [id, requesterId, addresseeId]
-    );
-    await notificationOutbox.enqueue(connection, addresseeId, 'friend_request_received', {
-      requestId: id,
-      fromUserId: requesterId
-    });
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
+  await db.execute(
+    `INSERT INTO friendships (id, requester_id, addressee_id, status)
+     VALUES (UUID_TO_BIN(?), UUID_TO_BIN(?), UUID_TO_BIN(?), 'pending')`,
+    [id, requesterId, addresseeId]
+  );
 
   return findById(id);
 }
 
 async function updateStatus(id, status) {
-  var connection = await db.getConnection();
-  var changed = false;
-  try {
-    await connection.beginTransaction();
-    var rows = await connection.execute(
-      `SELECT BIN_TO_UUID(requester_id) AS requester_id,
-              BIN_TO_UUID(addressee_id) AS addressee_id,
-              status
-       FROM friendships
-       WHERE id = UUID_TO_BIN(?)
-       LIMIT 1
-       FOR UPDATE`,
-      [id]
-    );
-    var request = rows[0][0];
+  await db.execute(
+    'UPDATE friendships SET status = ? WHERE id = UUID_TO_BIN(?)',
+    [status, id]
+  );
 
-    if (request && request.status === 'pending') {
-      await connection.execute(
-        'UPDATE friendships SET status = ? WHERE id = UUID_TO_BIN(?)',
-        [status, id]
-      );
-      changed = true;
-      if (status === 'accepted') {
-        await notificationOutbox.enqueue(connection, request.requester_id, 'friend_request_accepted', {
-          requestId: id,
-          byUserId: request.addressee_id
-        });
-      }
-    }
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-
-  return changed ? findById(id) : null;
+  return findById(id);
 }
 
 async function resend(id) {
-  var connection = await db.getConnection();
-  var changed = false;
-  try {
-    await connection.beginTransaction();
-    var rows = await connection.execute(
-      `SELECT BIN_TO_UUID(requester_id) AS requester_id,
-              BIN_TO_UUID(addressee_id) AS addressee_id,
-              status
-       FROM friendships
-       WHERE id = UUID_TO_BIN(?)
-       LIMIT 1
-       FOR UPDATE`,
-      [id]
-    );
-    var request = rows[0][0];
+  await db.execute(
+    `UPDATE friendships
+     SET status = 'pending'
+     WHERE id = UUID_TO_BIN(?)`,
+    [id]
+  );
 
-    if (request && request.status === 'declined') {
-      await connection.execute(
-        `UPDATE friendships
-         SET status = 'pending'
-         WHERE id = UUID_TO_BIN(?)`,
-        [id]
-      );
-      await notificationOutbox.enqueue(connection, request.addressee_id, 'friend_request_received', {
-        requestId: id,
-        fromUserId: request.requester_id
-      });
-      changed = true;
-    }
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-
-  return changed ? findById(id) : null;
+  return findById(id);
 }
 
 async function listAccepted(userId) {
